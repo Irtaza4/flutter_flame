@@ -1,0 +1,187 @@
+import 'dart:math';
+import 'package:flame/components.dart';
+import 'package:flame/events.dart';
+import 'package:flame/game.dart';
+import 'package:flame/parallax.dart';
+import 'package:flame/collisions.dart';
+import 'package:flutter/material.dart';
+
+/// The main Game class. 
+/// [PanDetector] allows us to track finger/mouse movement.
+class CosmicOdysseyGame extends FlameGame with PanDetector, HasCollisionDetection {
+  late Player ship;
+  late double nextAsteroidSpawn = 0;
+  int score = 0;
+  late TextComponent scoreText;
+
+  @override
+  Future<void> onLoad() async {
+    // 1. Setup Background
+    // Note: Removed ParallaxImageData until real assets are added to pubspec.yaml
+    
+    // 2. Add Player
+    ship = Player();
+    add(ship);
+    
+    // 3. Add Score
+    scoreText = TextComponent(
+      text: 'Score: 0',
+      position: Vector2(20, 40),
+      textRenderer: TextPaint(
+        style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+      ),
+    );
+    add(scoreText);
+
+    // 4. Simple Starfield Background (Procedural)
+    add(StarField());
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    
+    // Spawn asteroids periodically
+    nextAsteroidSpawn -= dt;
+    if (nextAsteroidSpawn < 0) {
+      add(Asteroid());
+      nextAsteroidSpawn = 1.0 + Random().nextDouble(); // Random 1-2 seconds
+    }
+  }
+
+  @override
+  void onPanUpdate(DragUpdateInfo info) {
+    // Move ship with finger
+    ship.position += info.delta.global;
+  }
+}
+
+/// Procedural Background
+class StarField extends Component with HasGameRef<CosmicOdysseyGame> {
+  final Random _random = Random();
+  late List<Offset> _stars;
+
+  @override
+  void onMount() {
+    _stars = List.generate(100, (index) => Offset(
+      _random.nextDouble() * gameRef.size.x,
+      _random.nextDouble() * gameRef.size.y,
+    ));
+    super.onMount();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final paint = Paint()..color = Colors.white.withOpacity(0.5);
+    for (var star in _stars) {
+      canvas.drawCircle(star, _random.nextDouble() * 1.5, paint);
+    }
+  }
+}
+
+/// Player Component
+class Player extends PositionComponent with HasGameRef<CosmicOdysseyGame>, CollisionCallbacks {
+  Player() : super(size: Vector2(50, 50), anchor: Anchor.center);
+
+  @override
+  void onMount() {
+    position = Vector2(gameRef.size.x / 2, gameRef.size.y - 100);
+    add(PolygonHitbox([
+      Vector2(size.x / 2, 0),
+      Vector2(size.x, size.y),
+      Vector2(0, size.y),
+    ]));
+    super.onMount();
+  }
+
+  @override
+  void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
+    if (other is Asteroid) {
+      // Simple game over: reset score
+      gameRef.score = 0;
+      gameRef.scoreText.text = 'Score: 0';
+      other.removeFromParent();
+    }
+    super.onCollision(intersectionPoints, other);
+  }
+
+  @override
+  void render(Canvas canvas) {
+    // Let's draw a sleek spaceship shape using paths
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [Colors.cyanAccent, Colors.blueAccent.shade700],
+      ).createShader(Rect.fromLTWH(0, 0, size.x, size.y));
+
+    final path = Path()
+      ..moveTo(size.x / 2, 0) // Tip
+      ..lineTo(size.x, size.y) // Bottom Right
+      ..lineTo(size.x / 2, size.y * 0.8) // Mid bottom
+      ..lineTo(0, size.y) // Bottom Left
+      ..close();
+
+    canvas.drawPath(path, paint);
+    
+    // Add a glow effect
+    final glowPaint = Paint()
+      ..color = Colors.cyanAccent.withOpacity(0.3)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawPath(path, glowPaint);
+  }
+}
+
+/// Asteroid Component
+class Asteroid extends PositionComponent with HasGameRef<CosmicOdysseyGame> {
+  late double speed;
+  late double rotationSpeed;
+
+  Asteroid() : super(size: Vector2(40, 40), anchor: Anchor.center);
+
+  @override
+  void onMount() {
+    final random = Random();
+    // Random position at the top
+    position = Vector2(random.nextDouble() * gameRef.size.x, -50);
+    speed = 100 + random.nextDouble() * 150;
+    rotationSpeed = random.nextDouble() * 2;
+    add(CircleHitbox()); // Simple hitbox for asteroid
+    super.onMount();
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    position.y += speed * dt;
+    angle += rotationSpeed * dt;
+
+    // Remove if off screen and increment score
+    if (position.y > gameRef.size.y + 50) {
+      gameRef.score += 10;
+      gameRef.scoreText.text = 'Score: ${gameRef.score}';
+      removeFromParent();
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final paint = Paint()..color = Colors.grey.shade700;
+    
+    // Draw a "jagged" asteroid
+    final path = Path();
+    const points = 8;
+    for (var i = 0; i < points; i++) {
+      final angle = (i / points) * pi * 2;
+      final dist = (size.x / 2) * (0.8 + Random(i).nextDouble() * 0.4);
+      final x = size.x / 2 + cos(angle) * dist;
+      final y = size.y / 2 + sin(angle) * dist;
+      if (i == 0) path.moveTo(x, y);
+      else path.lineTo(x, y);
+    }
+    path.close();
+    
+    canvas.drawPath(path, paint);
+    
+    // Shade
+    canvas.drawPath(path, Paint()..color = Colors.black.withOpacity(0.2)..style = PaintingStyle.stroke..strokeWidth = 2);
+  }
+}
