@@ -4,6 +4,7 @@ import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 import 'package:flame/parallax.dart';
 import 'package:flame/collisions.dart';
+import 'package:flame/particles.dart';
 import 'package:flutter/material.dart';
 
 /// The main Game class. 
@@ -76,9 +77,42 @@ class CosmicOdysseyGame extends FlameGame with TapCallbacks, PanDetector, HasCol
   }
 
   void triggerGameOver() {
+    if (isGameOver) return;
+    
+    // Capture position before hiding ship
+    final explosionPosition = ship.position.clone();
+    
     isGameOver = true;
-    pauseEngine();
-    overlays.add('GameOver');
+    
+    // 1. Hide the ship (move it off screen)
+    ship.position = Vector2(-200, -200);
+
+    // 2. Create an explosion effect at the point of impact
+    add(
+      ParticleSystemComponent(
+        particle: Particle.generate(
+          count: 30,
+          lifespan: 0.8,
+          generator: (i) => AcceleratedParticle(
+            acceleration: Vector2.random() * 400,
+            speed: (Vector2.random() - Vector2(0.5, 0.5)) * 300,
+            position: explosionPosition, 
+            child: CircleParticle(
+              radius: 1 + Random().nextDouble() * 3,
+              paint: Paint()..color = i % 2 == 0 ? Colors.orangeAccent : Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Delay the actual pause and overlay slightly so we can see the explosion
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (isGameOver) {
+        pauseEngine();
+        overlays.add('GameOver');
+      }
+    });
   }
 }
 
@@ -237,7 +271,7 @@ class Bullet extends PositionComponent with HasGameRef<CosmicOdysseyGame>, Colli
     if (other is Asteroid) {
       other.removeFromParent();
       removeFromParent();
-      gameRef.score += 10;
+      gameRef.score += 1;
       gameRef.scoreText.text = 'Score: ${gameRef.score}';
     }
     super.onCollision(intersectionPoints, other);
