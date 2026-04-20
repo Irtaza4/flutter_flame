@@ -8,11 +8,12 @@ import 'package:flutter/material.dart';
 
 /// The main Game class. 
 /// [PanDetector] allows us to track finger/mouse movement.
-class CosmicOdysseyGame extends FlameGame with PanDetector, HasCollisionDetection {
+class CosmicOdysseyGame extends FlameGame with TapCallbacks, PanDetector, HasCollisionDetection {
   late Player ship;
   late double nextAsteroidSpawn = 0;
   int score = 0;
   late TextComponent scoreText;
+  bool isGameOver = false;
 
   @override
   Future<void> onLoad() async {
@@ -51,8 +52,33 @@ class CosmicOdysseyGame extends FlameGame with PanDetector, HasCollisionDetectio
 
   @override
   void onPanUpdate(DragUpdateInfo info) {
+    if (isGameOver) return;
     // Move ship with finger
     ship.position += info.delta.global;
+  }
+
+  @override
+  void onTapDown(TapDownEvent event) {
+    if (isGameOver) return;
+    add(Bullet(position: ship.position.clone()..y -= 30));
+  }
+
+  void resetGame() {
+    score = 0;
+    scoreText.text = 'Score: 0';
+    isGameOver = false;
+    ship.position = Vector2(size.x / 2, size.y - 100);
+    // Remove all existing asteroids and bullets
+    children.whereType<Asteroid>().forEach((a) => a.removeFromParent());
+    children.whereType<Bullet>().forEach((b) => b.removeFromParent());
+    overlays.remove('GameOver');
+    resumeEngine();
+  }
+
+  void triggerGameOver() {
+    isGameOver = true;
+    pauseEngine();
+    overlays.add('GameOver');
   }
 }
 
@@ -96,11 +122,8 @@ class Player extends PositionComponent with HasGameRef<CosmicOdysseyGame>, Colli
 
   @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
-    if (other is Asteroid) {
-      // Simple game over: reset score
-      gameRef.score = 0;
-      gameRef.scoreText.text = 'Score: 0';
-      other.removeFromParent();
+    if (other is Asteroid && !gameRef.isGameOver) {
+      gameRef.triggerGameOver();
     }
     super.onCollision(intersectionPoints, other);
   }
@@ -154,10 +177,8 @@ class Asteroid extends PositionComponent with HasGameRef<CosmicOdysseyGame> {
     position.y += speed * dt;
     angle += rotationSpeed * dt;
 
-    // Remove if off screen and increment score
+    // Remove if off screen
     if (position.y > gameRef.size.y + 50) {
-      gameRef.score += 10;
-      gameRef.scoreText.text = 'Score: ${gameRef.score}';
       removeFromParent();
     }
   }
@@ -183,5 +204,42 @@ class Asteroid extends PositionComponent with HasGameRef<CosmicOdysseyGame> {
     
     // Shade
     canvas.drawPath(path, Paint()..color = Colors.black.withOpacity(0.2)..style = PaintingStyle.stroke..strokeWidth = 2);
+  }
+}
+
+/// Bullet Component
+class Bullet extends PositionComponent with HasGameRef<CosmicOdysseyGame>, CollisionCallbacks {
+  Bullet({required Vector2 position}) : super(position: position, size: Vector2(4, 15), anchor: Anchor.center);
+
+  @override
+  void onMount() {
+    add(RectangleHitbox());
+    super.onMount();
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    position.y -= 400 * dt; // Fast movement upwards
+    if (position.y < -50) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final paint = Paint()
+      ..color = Colors.yellowAccent
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+    canvas.drawRect(size.toRect(), paint);
+  }
+
+  @override
+  void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
+    if (other is Asteroid) {
+      other.removeFromParent();
+      removeFromParent();
+      gameRef.score += 10;
+      gameRef.scoreText.text = 'Score: ${gameRef.score}';
+    }
+    super.onCollision(intersectionPoints, other);
   }
 }
